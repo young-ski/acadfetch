@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import re
 import sys
 import time
@@ -35,6 +36,7 @@ REPORT_SCHEMA = 2
 EXAMPLES = {
     "zenodo": "zenodo:123456",
     "arxiv": "arxiv:2401.12345",
+    "mendeley": "10.17632/hpk9j8pykh.1",
     "doi": "10.5281/zenodo.123456",
     "direct": "https://ndownloader.figshare.com/files/70600233/report.pdf",
 }
@@ -42,12 +44,13 @@ EPILOG = """target forms:
   10.5281/zenodo.123456        a DOI
   zenodo:123456                a record id
   arxiv:2401.12345
+  mendeley:hpk9j8pykh          a Mendeley Data id
   https://host/file.tar.gz     any URL
 
 exit codes:
   0 ok    1 failed    2 partial    64 bad usage    130 interrupted (partials kept, rerun to resume)
 
-environment: ZENODO_TOKEN (sent only to Zenodo)
+environment: ZENODO_TOKEN (sent only to Zenodo), MENDELEY_TOKEN (sent only to Mendeley Data)
 """
 _SIZE = re.compile(r"^(\d+(?:\.\d+)?)\s*([KMGT]i?B?|B?)$", re.I)
 
@@ -143,6 +146,43 @@ def cmd_sources(_: argparse.Namespace) -> int:
     for name in registry.names():
         print(f"{name:<9} {EXAMPLES.get(name, '')}".rstrip())
     print(removed.SOURCES_NOTE)
+    return EXIT_OK
+
+
+def cmd_mendeley_login(args: argparse.Namespace) -> int:
+    client_id = args.client_id or os.environ.get("MENDELEY_CLIENT_ID", "")
+    secret = args.client_secret or os.environ.get("MENDELEY_CLIENT_SECRET", "")
+    if not client_id:
+        print("acadfetch: pass --client-id or set $MENDELEY_CLIENT_ID", file=sys.stderr)
+        return EXIT_USAGE
+    redirect = args.redirect or (
+        auth.REDIRECT if args.port == 80 else f"http://localhost:{args.port}"
+    )
+
+    def notify(url: str) -> None:
+        print("Open this URL to authorise acadfetch:\n", flush=True)
+        print(url, flush=True)
+        print(f"\nwaiting for the callback on {redirect} ...", flush=True)
+
+    try:
+        token = auth.login(
+            client_id,
+            secret,
+            redirect,
+            args.port,
+            args.timeout,
+            not args.no_browser,
+            notify,
+        )
+    except auth.AuthError as exc:
+        print(f"acadfetch: {exc}", file=sys.stderr)
+        return EXIT_FAIL
+    print(f"authorised (token {token.hint}); stored in {auth.STORE}")
+    return EXIT_OK
+
+
+def cmd_mendeley_logout(_: argparse.Namespace) -> int:
+    print(f"removed {auth.STORE}" if auth.forget() else f"no token at {auth.STORE}")
     return EXIT_OK
 
 
@@ -1103,7 +1143,7 @@ def build_parser() -> argparse.ArgumentParser:
     fetch.add_argument(
         "target",
         nargs="?",
-        help="DOI, zenodo:<id>, arxiv:<id>, or URL",
+        help="DOI, zenodo:<id>, arxiv:<id>, mendeley:<id>, or URL",
     )
     transfer_flags(fetch)
     fetch.add_argument(
@@ -1190,6 +1230,26 @@ def build_parser() -> argparse.ArgumentParser:
 
     src = sub.add_parser("sources", help="list supported sources")
     src.set_defaults(func=cmd_sources)
+
+    ml = sub.add_parser(
+        "mendeley-login",
+        help="authorise a Mendeley Data account once, for confidential records",
+    )
+    ml.add_argument("--client-id", help="OAuth app id (default $MENDELEY_CLIENT_ID)")
+    ml.add_argument("--client-secret", help="OAuth app secret (default $MENDELEY_CLIENT_SECRET)")
+    ml.add_argument(
+        "--port",
+        type=int,
+        default=80,
+        help="loopback port for the callback; only change it if you registered that redirect",
+    )
+    ml.add_argument("--redirect", help="registered redirect URI, instead of http://localhost")
+    ml.add_argument("--timeout", type=float, default=300.0, help="seconds to wait for the callback")
+    ml.add_argument("--no-browser", action="store_true", help="print the URL, do not open it")
+    ml.set_defaults(func=cmd_mendeley_login)
+
+    mo = sub.add_parser("mendeley-logout", help="remove the token stored by mendeley-login")
+    mo.set_defaults(func=cmd_mendeley_logout)
     return parser
 
 

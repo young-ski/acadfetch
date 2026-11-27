@@ -20,7 +20,7 @@ lists gets a row, whether or not this run asked for it.
 | `selected_only` | bool | `true` when a run deliberately left part of the record alone (`--only`). |
 | `url_redacted` | bool | `true` when a credential query parameter was stripped from a URL below. |
 | `remote_checked_at` | RFC 3339 \| null | When a remote re-check happened; `null` until `verify --against-remote` is run. |
-| `auth` | object \| null | `{"env": "ZENODO_TOKEN", "hint": "…9f2c"}` — never the secret. |
+| `auth` | object \| null | `{"env": "ZENODO_TOKEN", "origin": "env", "hint": "…9f2c"}` — never the secret. `env` is `null` for a token from `mendeley-login` (`origin: "store"`) or client credentials (`origin: "app"`). |
 | `files` | array | One row per file of the record. |
 
 ## File rows

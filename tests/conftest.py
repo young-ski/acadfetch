@@ -7,6 +7,8 @@ from pathlib import Path
 
 import pytest
 
+from acadfetch import auth
+
 FIXTURES = Path(__file__).parent / "fixtures"
 BLOCK = (FIXTURES / "figshare_403_block.html").read_bytes()
 FORBIDDEN = (FIXTURES / "figshare_403_forbidden.json").read_bytes()
@@ -166,6 +168,12 @@ def _new_server():
 def _stop(srv) -> None:  # noqa: ANN001
     srv.shutdown()
     srv.server_close()
+
+
+@pytest.fixture(autouse=True)
+def _isolated_token_store(tmp_path, monkeypatch):
+    """A developer's real mendeley-login store must not leak into the suite."""
+    monkeypatch.setattr(auth, "STORE", tmp_path / "mendeley-token.json")
 
 
 @pytest.fixture

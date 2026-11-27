@@ -143,7 +143,7 @@ class StorageProvider(StorageProviderBase):
                 valid=False,
                 reason=(
                     "a query must be a file URL (http or https). `acadfetch fetch "
-                    "<doi|zenodo:id|arxiv:id> -w -` prints one per file of a record."
+                    "<doi|zenodo:id|arxiv:id|mendeley:id> -w -` prints one per file of a record."
                 ),
             )
         if not parsed.netloc:

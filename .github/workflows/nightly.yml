@@ -1,6 +1,6 @@
 name: Nightly live smoke
 
-# Three fixed public records, really downloaded and verified. An adapter that
+# Four fixed public records, really downloaded and verified. An adapter that
 # rotted or an API that drifted is then our warning, not a user's bug report.
 # Nothing here blocks a pull request: a bad night opens (or appends to) an
 # issue, and the next good night closes it.
@@ -41,7 +41,7 @@ jobs:
 
       # Each target keeps a log only when it fails, so the next step can tell a
       # dead target from a regression without re-running anything.
-      - name: Download and verify three real targets
+      - name: Download and verify four real targets
         id: smoke
         env:
           EXPECT_FAILURE: ${{ inputs.expect_failure || false }}
@@ -72,6 +72,7 @@ jobs:
 
           run_target zenodo "10.5281/zenodo.23612969" || failed=1
           run_target arxiv "arxiv:1706.03762" || failed=1
+          run_target mendeley "10.17632/bm5j2fjr2g.1" || failed=1
           run_target direct "https://ndownloader.figshare.com/files/70600233/report.pdf" \
             --checksum md5:bbde85208529e663141a0e8cb6fa9c4a || failed=1
 
@@ -109,7 +110,7 @@ jobs:
           gh label create "$label" --color B60205 \
             --description "The nightly live smoke failed" 2>/dev/null || true
           excerpt=$(cat logs/*.log 2>/dev/null | tail -n 20 || true)
-          body=$(printf 'Nightly live smoke failed at %s.\n\nRun: %s\n\nTargets: zenodo 23612969, arxiv 1706.03762, direct ndownloader 70600233.\n\n```\n%s\n```\n' \
+          body=$(printf 'Nightly live smoke failed at %s.\n\nRun: %s\n\nTargets: zenodo 23612969, arxiv 1706.03762, mendeley bm5j2fjr2g.1, direct ndownloader 70600233.\n\n```\n%s\n```\n' \
             "$(date -u +%FT%TZ)" "$RUN_URL" "$excerpt")
           existing=$(gh issue list --label "$label" --state open --limit 1 \
             --json number --jq '.[0].number')

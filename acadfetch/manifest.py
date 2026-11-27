@@ -92,7 +92,11 @@ def build(
         # Filled in by a later remote re-check; null until then.
         "remote_checked_at": None,
         # Provenance only: the variable name and a tail, never the secret.
-        "auth": {"env": token.env, "hint": token.hint} if token else None,
+        "auth": (
+            {"env": token.env or None, "origin": token.origin, "hint": token.hint}
+            if token
+            else None
+        ),
         "files": rows,
     }
 

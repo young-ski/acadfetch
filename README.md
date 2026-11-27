@@ -80,6 +80,7 @@ One target per run:
 ```bash
 acadfetch fetch 10.5281/zenodo.23612969        # a DOI
 acadfetch fetch arxiv:1706.03762               # an arXiv id
+acadfetch fetch 10.17632/bm5j2fjr2g.1          # a Mendeley Data DOI
 acadfetch fetch https://ndownloader.figshare.com/files/70600233/report.pdf  # any URL
 ```
 
@@ -100,12 +101,12 @@ all ok, `1` all failed, `2` partial, `130` interrupted, and an interrupt puts th
 lines that were never attempted on the list too. Records are attempted one after
 another; `-j` still applies inside a record.
 
-The first two are answered by Zenodo and arXiv and work from any network those
-are reachable on. The third is a direct URL, so the host decides: figshare's CDN
-answers 403 with a WAF block page from some networks — the same behaviour that
-made its *adapter* not worth keeping in 0.2.0. acadfetch says so and keeps
-nothing, rather than saving the block page as a PDF. If you hit that, the file
-itself is fine; see the `403` section of
+The Zenodo, arXiv and Mendeley targets are answered by their APIs and work from
+any network those are reachable on. The last is a direct URL, so the host
+decides: figshare's CDN answers 403 with a WAF block page from some networks —
+the same behaviour that made its *adapter* not worth keeping in 0.2.0.
+acadfetch says so and keeps nothing, rather than saving the block page as a
+PDF. If you hit that, the file itself is fine; see the `403` section of
 [docs/troubleshooting.md](docs/troubleshooting.md).
 
 ### Picking a few files out of many
@@ -145,6 +146,8 @@ acadfetch fetch zenodo:123456 --header "Authorization: Bearer $TOKEN"   # restri
 acadfetch verify ./data/manifest.json          # re-hash what you downloaded
 acadfetch --version                            # what is installed
 acadfetch sources                              # adapters, with an example each
+acadfetch mendeley-login --client-id <id> --client-secret <secret>  # confidential Mendeley Data
+acadfetch mendeley-logout                      # forget that authorisation
 ```
 
 `10.5281/zenodo.123456`, `zenodo:123456` and `arxiv:2401.12345` are placeholders;
@@ -219,20 +222,37 @@ Exit codes: `0` success, `1` failure, `2` partial, `64` bad usage, `130` interru
 
 ## Tokens
 
-`ZENODO_TOKEN` is read from the environment and sent only to Zenodo, so a token
-never travels to a host that has no business seeing it -- including across a
-redirect: a hop to another host (a storage CDN, a download mirror) goes out
-without it, a hop from https to http drops it with a warning (`--allow-http`
-keeps it), and a presigned URL gets no `Authorization` at all, because S3
-rejects a request that carries both. Cookies and proxy credentials are dropped
-on any cross-origin hop as well. `--header` still overrides, `--no-token`
-ignores the environment, and the manifest records the variable name plus the
-last four characters only:
+`ZENODO_TOKEN` and `MENDELEY_TOKEN` are read from the environment and sent only
+to their own source, so a token never travels to a host that has no business
+seeing it -- including across a redirect: a hop to another host (a storage CDN,
+a download mirror) goes out without it, a hop from https to http drops it with a
+warning (`--allow-http` keeps it), and a presigned URL gets no `Authorization`
+at all, because S3 rejects a request that carries both. Cookies and proxy
+credentials are dropped on any cross-origin hop as well. `--header` still
+overrides, `--no-token` ignores the environment, and the manifest records the
+variable name plus the last four characters only:
 
 ```bash
 export ZENODO_TOKEN=...            # restricted records, higher rate limits
 acadfetch fetch zenodo:123456      # prints: auth    : token from $ZENODO_TOKEN (…9f2c)
 ```
+
+Confidential Mendeley Data records need a token with a user behind it, which an
+app id alone does not provide. Authorise once; the refresh token goes into the
+user configuration directory (`%APPDATA%\acadfetch\mendeley.json`, mode 0600
+elsewhere) and is used automatically afterwards:
+
+```bash
+acadfetch mendeley-login --client-id <id> --client-secret <secret>
+acadfetch fetch 10.17632/hpk9j8pykh.1
+acadfetch mendeley-logout          # delete the stored token
+```
+
+`mendeley-login` opens the browser and waits on the redirect registered for that
+app (`http://localhost` by default; `--port` and `--redirect` cover another one,
+`--no-browser` just prints the URL, `--timeout` bounds the wait). Client
+credentials alone (`MENDELEY_CLIENT_ID` / `MENDELEY_CLIENT_SECRET`, or the flags)
+mint an app token that reads open records but not confidential ones.
 
 ## Verification and the manifest
 
@@ -291,8 +311,15 @@ count and `verified` is `null` rather than a false sense of safety.
 | --- | --- | --- |
 | Zenodo | DOI `10.5281/zenodo.N`, `zenodo:N`, record URL | md5 |
 | arXiv | `arxiv:ID`, bare ID, abs/pdf URL | none (size only) |
+| Mendeley Data | DOI `10.17632/ID[.V]`, `mendeley:ID[.V]`, dataset/file URL | sha256 |
 | doi.org | any DOI, resolved then dispatched | depends |
 | direct | any `http(s)` URL | headers, if present |
+
+Mendeley Data keeps datasets in a folder tree. Files are written flat, with the
+folder path prefixed to the name (`raw__data.csv`), so two `data.csv` in
+different folders stay apart and a truncated path hint keeps a short hash. A
+confidential record answers metadata but not bytes; request access in a browser
+and retry with `MENDELEY_TOKEN` or an `Authorization: Bearer …` header.
 
 figshare (`figshare:N`, `10.6084/…`, article URLs) was removed in 0.2.0; it
 answers with the conversion instead of a generic "cannot tell what this is".
@@ -365,8 +392,10 @@ merge; the next good night closes the issue.
 
 - figshare was removed in 0.2.0; existing figshare manifests still verify, and
   new targets convert with one `--checksum` command ([docs/migration-0.2.md](docs/migration-0.2.md)).
-- Tokens come from the environment only; no interactive `login` flow and no
-  per-file token refresh.
+- Tokens come from the environment, or for Mendeley from the `mendeley-login`
+  store; there is no per-file token refresh.
+- `mendeley-login` binds `http://localhost` (port 80) unless you registered and
+  pass another redirect. A machine where port 80 is taken needs that override.
 - No search/pagination; you bring the target.
 - arXiv PDFs are fetched by constructed URL, so a withdrawn ID gives a 404 after
   resolution.
@@ -408,7 +437,8 @@ acadfetch fetch 10.5281/zenodo.23612969 -o ./data
 acadfetch verify ./data/manifest.json          # 事后复验；对不上就非零退出
 ```
 
-目标也可以是 `arxiv:1706.03762`、任意 DOI，或任意 `https://` 直链。
+目标也可以是 `arxiv:1706.03762`、`10.17632/bm5j2fjr2g.1`（Mendeley Data）、任意
+DOI，或任意 `https://` 直链。
 
 > 直链成败由对方主机决定：figshare 的 CDN 在某些网络会回 403 拦截页（当年删掉
 > figshare 适配器正是因为这个）。acadfetch 会明说这是拦截页、而不是把 HTML 存成
@@ -470,13 +500,28 @@ acadfetch fetch 10.5281/zenodo.23612969 -w -      # 输出 aria2 可用 URL 列�
 
 ### 令牌
 
-`ZENODO_TOKEN` 从环境读取，**只发给 Zenodo**；跨主机跳转时剥掉，https 降级到
-http 时也会剥掉并告警。manifest 只记变量名和后四位。
+`ZENODO_TOKEN` / `MENDELEY_TOKEN` 从环境读取，**只发给各自的源**；跨主机跳转时剥掉，
+https 降级到 http 时也会剥掉并告警。manifest 只记变量名和后四位。
 
 ```bash
 export ZENODO_TOKEN=...
 acadfetch fetch zenodo:123456
 ```
+
+机密 Mendeley Data 记录需要带用户身份的令牌，光有 app id 不够。授权一次即可；刷新
+令牌存进用户配置目录（`%APPDATA%\acadfetch\mendeley.json`，其它系统 0600），之后自动
+使用：
+
+```bash
+acadfetch mendeley-login --client-id <id> --client-secret <secret>
+acadfetch fetch 10.17632/hpk9j8pykh.1
+acadfetch mendeley-logout          # 删掉已存令牌
+```
+
+`mendeley-login` 会打开浏览器，并在该 app 注册的回调上等待（默认
+`http://localhost`；`--port`、`--redirect` 换回调，`--no-browser` 只打印 URL，
+`--timeout` 限制等待）。只用 client credentials（`MENDELEY_CLIENT_ID` /
+`MENDELEY_CLIENT_SECRET` 或对应参数）拿到的是 app 令牌：能读公开记录，读不了机密记录。
 
 ### 支持的源
 
@@ -484,8 +529,14 @@ acadfetch fetch zenodo:123456
 | --- | --- | --- |
 | Zenodo | DOI `10.5281/zenodo.N`、`zenodo:N`、记录 URL | md5 |
 | arXiv | `arxiv:ID`、裸 ID、abs/pdf URL | 无（只比字节数） |
+| Mendeley Data | DOI `10.17632/ID[.V]`、`mendeley:ID[.V]`、数据集/文件 URL | sha256 |
 | doi.org | 任意 DOI，解析后再分派 | 视源而定 |
 | 直链 | 任意 `http(s)` URL | 响应头里有就用 |
+
+Mendeley Data 的数据集可以带目录树。本地是平铺保存的，目录路径作为前缀
+（`raw__data.csv`），同名的 `data.csv` 不会互相覆盖；路径太长时前缀会截断并带一小段
+哈希。机密记录只公开元数据、不公开字节：先 `mendeley-login`，或在浏览器里申请访问后
+用 `MENDELEY_TOKEN` / `Authorization: Bearer …` 头重试。
 
 figshare 适配器在 0.2.0 已移除；源不公布校验和时用 `--checksum md5:...` 补上，
 旧 manifest 仍可 `verify`。见 [docs/migration-0.2.md](docs/migration-0.2.md)。
@@ -497,6 +548,9 @@ figshare 适配器在 0.2.0 已移除；源不公布校验和时用 `--checksum 
   细节见 [SECURITY.md](SECURITY.md)。
 - arXiv 不公布校验和，验证降级为字节数，`verified` 是 `null` 而不是假的安心。
 - 没有搜索与分页，目标得你自己给。
+- 令牌只来自环境或 `mendeley-login` 的存储，没有逐文件刷新。
+- `mendeley-login` 默认占用 `http://localhost`（80 端口）；端口被占或注册了别的回调时
+  用 `--port` / `--redirect`。
 - Windows ARM 未测；macOS 只做尽力而为（在 CI 里，但不阻塞发布）。
 
 ### 更多

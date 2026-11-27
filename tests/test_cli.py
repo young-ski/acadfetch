@@ -4,7 +4,7 @@ import argparse
 
 import pytest
 
-from acadfetch import cli, consts
+from acadfetch import auth, cli, consts
 
 
 @pytest.mark.parametrize(
@@ -33,6 +33,43 @@ def test_sources_lists_adapters(capsys):
     out = capsys.readouterr().out
     assert "zenodo" in out and "doi" in out
     assert "figshare  removed in 0.2.0" in out
+
+
+def test_mendeley_login_without_a_client_id_is_usage(capsys, monkeypatch):
+    monkeypatch.delenv("MENDELEY_CLIENT_ID", raising=False)
+    assert cli.main(["mendeley-login"]) == cli.EXIT_USAGE
+    assert "MENDELEY_CLIENT_ID" in capsys.readouterr().err
+
+
+def test_mendeley_login_reports_where_the_token_landed(capsys, monkeypatch):
+    token = auth.Token(source="mendeley", value="token-12345678", origin="store")
+    monkeypatch.setattr(auth, "login", lambda *args, **kwargs: token)
+
+    assert cli.main(["mendeley-login", "--client-id", "cid", "--no-browser"]) == 0
+
+    out = capsys.readouterr().out
+    assert "…5678" in out
+    assert str(auth.STORE) in out
+
+
+def test_mendeley_login_reports_a_refusal(capsys, monkeypatch):
+    def refuse(*args, **kwargs):
+        raise auth.AuthError("no callback within 5s")
+
+    monkeypatch.setattr(auth, "login", refuse)
+
+    assert cli.main(["mendeley-login", "--client-id", "cid"]) == cli.EXIT_FAIL
+    assert "no callback" in capsys.readouterr().err
+
+
+def test_mendeley_logout_round_trip(capsys):
+    assert cli.main(["mendeley-logout"]) == cli.EXIT_OK
+    assert "no token" in capsys.readouterr().out
+
+    auth._write_store({"refresh_token": "r"})
+    assert cli.main(["mendeley-logout"]) == cli.EXIT_OK
+    assert "removed" in capsys.readouterr().out
+    assert auth._read_store() == {}
 
 
 def test_bad_target_exit_1(capsys):

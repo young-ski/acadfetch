@@ -58,6 +58,10 @@ class VerifyError(AcFError):
     """Downloaded bytes do not match the checksum published by the source."""
 
 
+class AuthError(AcFError):
+    """The OAuth dance or the token store could not produce a token."""
+
+
 class ManifestError(AcFError, ValueError):
     """The manifest is missing, unreadable, or not a manifest we understand.
 

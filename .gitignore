@@ -19,3 +19,6 @@ failed.txt
 # test/build debris
 .coverage
 htmlcov/
+
+# sandbox permission reports
+.acl-reports/

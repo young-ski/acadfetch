@@ -65,6 +65,20 @@ are the default; `--retry-403 0` skips them and fails at once,
 `--retry-403 5` tries harder. A 403 whose body is the application's own JSON is
 a permission answer and stays terminal either way.
 
+## `files of dataset … are not public` (Mendeley Data)
+
+The metadata is public; the files are not. Open the record in the browser and
+use "Request access"; once the owner grants it, authorise the tool **as yourself**
+(not as an app):
+
+```bash
+acadfetch mendeley-login --client-id <id> --client-secret <secret>
+acadfetch fetch 10.17632/<id>.<version>
+```
+
+`MENDELEY_TOKEN` or an `Authorization: Bearer …` header works the same and wins
+over the store. Client credentials alone are an app token: open records only.
+
 ## `figshare support was removed in 0.2.0`
 
 Expected: the adapter is gone. Convert the target to the article's

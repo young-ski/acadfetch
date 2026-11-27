@@ -6,19 +6,19 @@ import re
 
 from ..client import Client
 from ..errors import TargetError
-from . import arxiv, direct, doi, removed, zenodo
+from . import arxiv, direct, doi, mendeley, removed, zenodo
 from .base import Record
 
 # Ordered: more specific patterns first. ``direct`` accepts any http(s) URL,
 # so it must stay behind the repository adapters.
-ADAPTERS = (zenodo, arxiv, direct)
+ADAPTERS = (zenodo, arxiv, mendeley, direct)
 
 # doi.org hands out landing URLs; unwrap them before dispatch.
 _DOI_URL = re.compile(r"^https?://(?:dx\.)?doi\.org/(10\.\S+)$", re.I)
 
 
 def names() -> list[str]:
-    return ["zenodo", "arxiv", "doi", "direct"]
+    return ["zenodo", "arxiv", "mendeley", "doi", "direct"]
 
 
 def _name_of(adapter) -> str:  # noqa: ANN001
@@ -60,6 +60,6 @@ def resolve(client: Client, target: str, allow_doi: bool = True) -> Record:
         return _dispatch(zenodo, client, f"zenodo:{text}")
 
     raise TargetError(
-        f"cannot tell what {text!r} is; try a DOI, a zenodo/arxiv id, or a URL "
+        f"cannot tell what {text!r} is; try a DOI, a zenodo/arxiv/mendeley id, or a URL "
         f"(known sources: {', '.join(names())})"
     )

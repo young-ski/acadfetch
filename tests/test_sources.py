@@ -6,8 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from acadfetch.errors import TargetError
-from acadfetch.sources import arxiv, direct, doi, registry, zenodo
+from acadfetch.errors import HttpError, SourceError, TargetError
+from acadfetch.sources import arxiv, direct, doi, mendeley, registry, zenodo
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -331,3 +331,189 @@ def test_an_older_zenodo_version_follows_latest():
     assert record.doi == "10.5281/zenodo.99"
     assert record.files[0].name == "a.csv"
     assert record.target == "10.5281/zenodo.1", "the manifest keeps what was asked for"
+
+
+# -- Mendeley Data ---------------------------------------------------------
+
+MENDELEY = {
+    "id": "hpk9j8pykh",
+    "version": 3,
+    "doi": "10.17632/hpk9j8pykh.3",
+    "name": "  Replication   material ",
+    "licence": {"short_name": "CC BY 4.0"},
+    "is_confidential": False,
+    "is_metadata_only": False,
+}
+MENDELEY_FOLDERS = [
+    {"id": "f-raw", "name": "raw"},
+    {"id": "f-nest", "name": "nested", "parent_id": "f-raw"},
+]
+SHA = "a" * 64
+
+
+def mendeley_file(name: str, folder: str | None = None, fid: str = "x") -> dict:
+    item = {
+        "filename": name,
+        "id": fid,
+        "size": 12,
+        "content_details": {
+            "sha256_hash": SHA,
+            "size": 12,
+            "download_url": f"https://data.mendeley.com/public-files/datasets/hpk9j8pykh/files/{fid}/file_downloaded",
+        },
+    }
+    if folder:
+        item["folder_id"] = folder
+    return item
+
+
+def mendeley_client(extra: dict | None = None) -> FakeClient:
+    payloads = {
+        "doi.org/api/handles": {
+            "responseCode": 1,
+            "values": [
+                {
+                    "type": "URL",
+                    "data": {"value": "https://data.mendeley.com/datasets/hpk9j8pykh/3"},
+                }
+            ],
+        },
+        "snapshot": MENDELEY,
+        "folders": MENDELEY_FOLDERS,
+        "folder_id=f-nest": [mendeley_file("data.csv", "f-nest", "n")],
+        "folder_id=f-raw": [mendeley_file("data.csv", "f-raw", "r")],
+        "folder_id=root": [mendeley_file("a.csv", fid="a")],
+    }
+    payloads.update(extra or {})
+    return FakeClient(payloads)
+
+
+@pytest.mark.parametrize(
+    "adapter,target,expected",
+    [
+        (mendeley, "mendeley:hpk9j8pykh", ("hpk9j8pykh", None, None)),
+        (mendeley, "mendeley:hpk9j8pykh.2", ("hpk9j8pykh", 2, None)),
+        (mendeley, "10.17632/hpk9j8pykh.2", ("hpk9j8pykh", 2, None)),
+        (mendeley, "https://data.mendeley.com/datasets/hpk9j8pykh", ("hpk9j8pykh", None, None)),
+        (mendeley, "https://data.mendeley.com/datasets/hpk9j8pykh/2", ("hpk9j8pykh", 2, None)),
+        (
+            mendeley,
+            "https://data.mendeley.com/public-files/datasets/hpk9j8pykh/files/abc/file_downloaded",
+            ("hpk9j8pykh", None, "abc"),
+        ),
+        (
+            mendeley,
+            "https://data.mendeley.com/public-files/datasets/hpk9j8pykh/files/abc/file_viewed",
+            ("hpk9j8pykh", None, "abc"),
+        ),
+    ],
+)
+def test_mendeley_match(adapter, target, expected):
+    ref = adapter.match(target)
+    assert ref is not None
+    assert (ref.dataset, ref.version, ref.file) == expected
+
+
+@pytest.mark.parametrize(
+    "target",
+    [
+        "mendeley:",
+        "10.17632/",
+        "https://data.mendeley.com/files/abc",
+        "https://elsevier.example/datasets/hpk9j8pykh",
+        "10.5281/zenodo.1",
+    ],
+)
+def test_mendeley_rejects(target):
+    assert mendeley.match(target) is None
+
+
+def test_registry_dispatches_mendeley_ids():
+    record = registry.resolve(mendeley_client(), "mendeley:hpk9j8pykh")
+    assert record.source == "mendeley"
+
+
+def test_a_mendeley_doi_is_resolved_and_dispatched():
+    record = registry.resolve(mendeley_client(), "10.17632/hpk9j8pykh")
+    assert record.source == "mendeley"
+    assert record.doi == "10.17632/hpk9j8pykh.3"
+
+
+def test_mendeley_keeps_the_folder_path_in_the_name():
+    record = mendeley.resolve(mendeley_client(), "mendeley:hpk9j8pykh.3")
+    names = [f.name for f in record.files]
+    assert names == ["a.csv", "raw__data.csv", "raw__nested__data.csv"]
+
+
+def test_mendeley_maps_metadata_and_published_hashes():
+    record = mendeley.resolve(mendeley_client(), "mendeley:hpk9j8pykh.3")
+    assert record.title == "Replication material"
+    assert record.license == "cc-by-4.0"
+    assert record.publisher == "Mendeley Data"
+    assert record.version == "3"
+    assert record.landing == "https://data.mendeley.com/datasets/hpk9j8pykh/3"
+    assert all(f.checksum == "sha256:" + SHA and f.size == 12 for f in record.files)
+
+
+def test_a_latest_mendeley_target_uses_the_snapshot_version():
+    client = mendeley_client()
+    record = mendeley.resolve(client, "mendeley:hpk9j8pykh")
+    assert record.version == "3"
+    assert any(url.endswith("/folders/3") for url in client.seen)
+    assert all("version=3" in url for url in client.seen if "/files?" in url)
+
+
+def test_a_mendeley_file_url_is_one_file():
+    client = FakeClient({"snapshot": MENDELEY, "files/abc": mendeley_file("paper.pdf", fid="abc")})
+    record = mendeley.resolve(
+        client,
+        "https://data.mendeley.com/public-files/datasets/hpk9j8pykh/files/abc/file_downloaded",
+    )
+    assert [f.name for f in record.files] == ["paper.pdf"]
+
+
+def test_a_mendeley_folder_is_paged():
+    class PagingClient(FakeClient):
+        def get_json(self, url, headers=None):
+            self.seen.append(url)
+            if "folder_id=root" in url and "$start=0" in url:
+                return [mendeley_file("a.csv", fid="a")] + [{}] * (mendeley.PAGE - 1)
+            if "/files?" in url or url.endswith("/folders/3"):
+                return []
+            return super().get_json(url, headers)
+
+    client = PagingClient({"snapshot": MENDELEY, "folders": []})
+    record = mendeley.resolve(client, "mendeley:hpk9j8pykh.3")
+    assert [f.name for f in record.files] == ["a.csv"]
+    assert sum("$start=1000" in url for url in client.seen) == 1
+
+
+def test_a_confidential_mendeley_record_points_at_a_token():
+    class Forbidden(FakeClient):
+        def get_json(self, url, headers=None):
+            if "folders" in url:
+                raise HttpError(403, url, "Forbidden")
+            return super().get_json(url, headers)
+
+    client = Forbidden({"snapshot": dict(MENDELEY, is_confidential=True)})
+    with pytest.raises(SourceError, match="not public"):
+        mendeley.resolve(client, "mendeley:hpk9j8pykh.3")
+
+
+def test_a_403_json_body_is_not_a_file_listing():
+    """The API reports a permission problem as 200 with ``{"error": 403}``."""
+    client = FakeClient({"snapshot": MENDELEY, "folders": [], "folder_id=root": {"error": 403}})
+    with pytest.raises(SourceError, match="not public"):
+        mendeley.resolve(client, "mendeley:hpk9j8pykh.3")
+
+
+def test_a_metadata_only_mendeley_record_raises():
+    client = FakeClient({"snapshot": dict(MENDELEY, is_metadata_only=True)})
+    with pytest.raises(SourceError, match="metadata only"):
+        mendeley.resolve(client, "mendeley:hpk9j8pykh.3")
+
+
+def test_a_mendeley_record_without_files_raises():
+    client = FakeClient({"snapshot": MENDELEY, "folders": [], "folder_id=root": []})
+    with pytest.raises(SourceError, match="no downloadable files"):
+        mendeley.resolve(client, "mendeley:hpk9j8pykh.3")
