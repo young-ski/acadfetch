@@ -11,7 +11,7 @@ about bytes on disk. These are the interesting bugs:
 - a token sent to a host that has no business seeing it -- including on a
   redirect hop, or added to a presigned URL that already carries its own
   credentials -- or a token leaking into `manifest.json` / stdout beyond the last
-  four characters;
+  four characters, or a `mendeley-login` store that is readable by others;
 - anything that makes `verify` report `ok` for bytes that do not match.
 
 Out of scope: vulnerabilities in the repositories themselves, missing HTTP
@@ -22,7 +22,7 @@ below).
 
 | Version | Supported |
 | --- | --- |
-| 0.10.x | yes |
+| 0.11.x | yes |
 | earlier | no — `pip install -U acadfetch` first |
 
 Only the current minor receives security fixes. A report against an older

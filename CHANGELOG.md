@@ -7,6 +7,22 @@ pre-1.0: a minor bump may break a flag.
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-11-27
+
+### Added
+
+- Mendeley Data: `10.17632/<id>` DOIs, `mendeley:<id>`, dataset URLs and
+  public-file URLs are answered by the repository's public API. Files are
+  downloaded flat, with the folder path as a name prefix, and verified against
+  the `sha256` the API publishes per file. Without a token a confidential record
+  is refused with the `mendeley-login` hint, and `MENDELEY_TOKEN` is sent only to
+  that host.
+- `mendeley-login` / `mendeley-logout`: one authorization-code flow (PKCE) keeps
+  a Mendeley refresh token in the user configuration directory, mode 0600, and
+  refreshes it for later runs. App client credentials are the fallback and read
+  open records only. The manifest records `origin` — `env`, `store` or `app` —
+  beside the existing hint, and `env` is `null` when no variable supplied it.
+
 ## [0.10.0] - 2026-11-19
 
 ### Added
