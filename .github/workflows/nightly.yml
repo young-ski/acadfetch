@@ -72,7 +72,9 @@ jobs:
 
           run_target zenodo "10.5281/zenodo.23612969" || failed=1
           run_target arxiv "arxiv:1706.03762" || failed=1
-          run_target mendeley "10.17632/bm5j2fjr2g.1" || failed=1
+          # The gateway in front of Mendeley's files has cached a 502 under the
+          # bare download URL before; the extra retries ride out that window.
+          run_target mendeley "10.17632/bm5j2fjr2g.1" --retries 8 || failed=1
           run_target direct "https://ndownloader.figshare.com/files/70600233/report.pdf" \
             --checksum md5:bbde85208529e663141a0e8cb6fa9c4a || failed=1
 

@@ -13,12 +13,16 @@ do not become ``data.csv`` and ``data (2).csv`` in one directory.
 
 A confidential record needs a token with a user behind it: the files endpoint
 answers 403 (or ``{"error":403}``) and that becomes the ``mendeley-login`` hint.
+Download URLs get a per-run cache key, because the gateway sometimes caches a
+502 under the bare URL.
 """
 
 from __future__ import annotations
 
 import hashlib
 import re
+import secrets
+import urllib.parse
 from dataclasses import dataclass
 
 from .. import naming
@@ -103,6 +107,18 @@ def _name(folder: str, filename: str) -> str:
     return naming.sanitize(f"{_hint(folder)}__{filename}")
 
 
+def _bust(url: str) -> str:
+    """Give every run its own cache key on the download gateway.
+
+    ``public-files`` is Cloudflare in front of S3 and sometimes answers 502.
+    Those answers can sit in an edge cache under the bare URL, so a retry of the
+    same string keeps hitting the same bad entry. The gateway ignores unknown
+    query parameters; a per-run one lets each run land on a fresh key.
+    """
+    separator = "&" if urllib.parse.urlsplit(url).query else "?"
+    return f"{url}{separator}_mendeley={secrets.token_hex(4)}"
+
+
 def _file(item: dict, folder: str = "") -> File | None:
     details = item.get("content_details") or {}
     url = details.get("download_url") or item.get("download_url")
@@ -114,7 +130,7 @@ def _file(item: dict, folder: str = "") -> File | None:
         size = details.get("size")
     digest = details.get("sha256_hash") or item.get("sha256_hash")
     return File(
-        url=str(url),
+        url=_bust(str(url)),
         name=_name(folder, str(name)),
         size=int(size) if isinstance(size, (int, float)) else None,
         checksum=f"sha256:{digest}" if digest else None,

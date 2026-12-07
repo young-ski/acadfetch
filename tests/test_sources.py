@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import urllib.parse
 from pathlib import Path
 
 import pytest
@@ -453,6 +454,16 @@ def test_mendeley_maps_metadata_and_published_hashes():
     assert record.version == "3"
     assert record.landing == "https://data.mendeley.com/datasets/hpk9j8pykh/3"
     assert all(f.checksum == "sha256:" + SHA and f.size == 12 for f in record.files)
+
+
+def test_download_urls_get_a_per_run_cache_key():
+    """A bare URL may carry a cached 502 from a previous run on the gateway."""
+    record = mendeley.resolve(mendeley_client(), "mendeley:hpk9j8pykh.3")
+    for file in record.files:
+        parts = urllib.parse.urlsplit(file.url)
+        assert parts.path.startswith("/public-files/datasets/hpk9j8pykh/files/")
+        assert "_mendeley=" in parts.query
+    assert len({file.url for file in record.files}) == len(record.files)
 
 
 def test_a_latest_mendeley_target_uses_the_snapshot_version():
