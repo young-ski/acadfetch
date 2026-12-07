@@ -7,6 +7,17 @@ pre-1.0: a minor bump may break a flag.
 
 ## [Unreleased]
 
+## [0.11.1] - 2026-12-07
+
+### Fixed
+
+- Mendeley download URLs carry a per-run query parameter. The gateway in front
+  of `public-files` serves a cached 502 under the bare URL, which made a retried
+  transfer keep hitting the same bad entry.
+- The nightly canary retries a host that answers with a short 403/502 window
+  before it opens an issue, instead of reporting a single bad sample. The
+  Mendeley target still downloads real bytes.
+
 ## [0.11.0] - 2026-11-27
 
 ### Added
